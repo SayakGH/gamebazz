@@ -7,14 +7,30 @@ import { createServer as createViteServer } from "vite";
 import { v4 as uuidv4 } from "uuid";
 import bcrypt from "bcryptjs";
 import { initializeApp } from "firebase/app";
-import { getFirestore, doc, getDocs, collection, setDoc, query, where, updateDoc, orderBy, limit } from "firebase/firestore";
+import {
+  getFirestore,
+  doc,
+  getDocs,
+  collection,
+  setDoc,
+  query,
+  where,
+  updateDoc,
+  orderBy,
+  limit,
+} from "firebase/firestore";
 
 // Load Firebase configuration
-const firebaseConfig = JSON.parse(fs.readFileSync(path.join(process.cwd(), "firebase-applet-config.json"), "utf8"));
+const firebaseConfig = JSON.parse(
+  fs.readFileSync(
+    path.join(process.cwd(), "firebase-applet-config.json"),
+    "utf8",
+  ),
+);
 export const firebaseApp = initializeApp(firebaseConfig);
 export const db = getFirestore(firebaseApp, firebaseConfig.firestoreDatabaseId);
 
-const SERVER_SECRET = 'pollars-royale-v1';
+const SERVER_SECRET = "pollars-royale-v1";
 
 interface UserData {
   id: string;
@@ -34,56 +50,61 @@ const MockDynamoDB = {
       const usersRef = collection(db, "users");
       const q1 = query(usersRef, where("username", "==", username));
       const q1Snap = await getDocs(q1);
-      if (!q1Snap.empty) return { id: q1Snap.docs[0].id, ...q1Snap.docs[0].data() } as UserData;
-      
+      if (!q1Snap.empty)
+        return { id: q1Snap.docs[0].id, ...q1Snap.docs[0].data() } as UserData;
+
       const q2 = query(usersRef, where("email", "==", username));
       const q2Snap = await getDocs(q2);
-      if (!q2Snap.empty) return { id: q2Snap.docs[0].id, ...q2Snap.docs[0].data() } as UserData;
-      
+      if (!q2Snap.empty)
+        return { id: q2Snap.docs[0].id, ...q2Snap.docs[0].data() } as UserData;
+
       return null;
     } catch (e) {
       console.error("Firestore GetUser Error:", e);
       return null;
     }
   },
-  
+
   async createUser(user: UserData) {
     const { id, ...userData } = user;
     await setDoc(doc(db, "users", id), {
       ...userData,
       serverSecret: SERVER_SECRET,
-      createdAt: new Date().toISOString()
+      createdAt: new Date().toISOString(),
     });
     return user;
   },
 
-  async updateUser(username: string, updates: Partial<UserData>): Promise<UserData | null> {
+  async updateUser(
+    username: string,
+    updates: Partial<UserData>,
+  ): Promise<UserData | null> {
     const user = await this.getUser(username);
     if (!user) return null;
-    
+
     // Do not spread raw class objects or UUIDs directly into updateDoc
     const safeUpdates = { ...updates, serverSecret: SERVER_SECRET };
     await updateDoc(doc(db, "users", user.id), safeUpdates);
-    
+
     return { ...user, ...updates };
   },
-  
+
   async getTop10Users() {
     try {
       const usersRef = collection(db, "users");
       const q = query(usersRef, orderBy("pollars", "desc"), limit(10));
       const snap = await getDocs(q);
-      
-      return snap.docs.map(docSnap => ({ 
-        username: docSnap.data().username, 
-        pollars: docSnap.data().pollars, 
-        rebirths: docSnap.data().rebirths 
+
+      return snap.docs.map((docSnap) => ({
+        username: docSnap.data().username,
+        pollars: docSnap.data().pollars,
+        rebirths: docSnap.data().rebirths,
       }));
     } catch (e) {
       console.error("Firestore Leaderboard Error:", e);
       return [];
     }
-  }
+  },
 };
 
 const app = express();
@@ -91,8 +112,8 @@ const server = http.createServer(app);
 const io = new SocketIOServer(server, {
   cors: {
     origin: "*",
-    methods: ["GET", "POST"]
-  }
+    methods: ["GET", "POST"],
+  },
 });
 
 app.use(express.json());
@@ -100,7 +121,7 @@ app.use(express.json());
 // --- API Routes ---
 app.post("/api/register", async (req, res) => {
   const { username, email, password } = req.body;
-  
+
   if (!username || !email || !password) {
     return res.status(400).json({ error: "Missing required fields" });
   }
@@ -111,14 +132,14 @@ app.post("/api/register", async (req, res) => {
   }
 
   const hashedPassword = bcrypt.hashSync(password, 10);
-  
+
   const newUser = {
     id: uuidv4(),
     username,
     email,
     passwordHash: hashedPassword,
     pollars: 10000,
-    rebirths: 0
+    rebirths: 0,
   };
 
   await MockDynamoDB.createUser(newUser);
@@ -134,27 +155,43 @@ app.post("/api/login", async (req, res) => {
     return res.status(401).json({ error: "Invalid credentials" });
   }
 
-  res.json({ user: { username: user.username, pollars: user.pollars, rebirths: user.rebirths, id: user.id } });
+  res.json({
+    user: {
+      username: user.username,
+      pollars: user.pollars,
+      rebirths: user.rebirths,
+      id: user.id,
+    },
+  });
 });
 
 app.post("/api/refill", async (req, res) => {
   const { username } = req.body;
   const user = await MockDynamoDB.getUser(username);
-  
+
   if (!user) {
     return res.status(404).json({ error: "User not found" });
   }
 
   if (user.pollars >= 1000) {
-    return res.status(400).json({ error: "Can only refill if below 1000 pollars" });
+    return res
+      .status(400)
+      .json({ error: "Can only refill if below 1000 pollars" });
   }
 
   const updatedUser = await MockDynamoDB.updateUser(username, {
     pollars: user.pollars + 10000,
-    rebirths: user.rebirths + 1
+    rebirths: user.rebirths + 1,
   });
 
-  res.json({ user: { username: updatedUser.username, pollars: updatedUser.pollars, rebirths: updatedUser.rebirths, id: updatedUser.id } });
+  res.json({
+    user: {
+      username: updatedUser.username,
+      pollars: updatedUser.pollars,
+      rebirths: updatedUser.rebirths,
+      id: updatedUser.id,
+    },
+  });
 });
 
 app.get("/api/leaderboard", async (req, res) => {
@@ -163,12 +200,12 @@ app.get("/api/leaderboard", async (req, res) => {
 });
 
 // --- Roulette Game Logic ---
-// We manage active rooms and roulette states inside memory 
+// We manage active rooms and roulette states inside memory
 
 const GAME_PHASES = {
   BETTING: "BETTING",
   SPINNING: "SPINNING",
-  RESULTS: "RESULTS"
+  RESULTS: "RESULTS",
 };
 
 interface PlayerInfo {
@@ -200,70 +237,139 @@ function generatePartyCode() {
   return result;
 }
 
-function processRouletteBets(bets: {spot: string, amount: number}[], winningNumber: number) {
+function processRouletteBets(
+  bets: { spot: string; amount: number }[],
+  winningNumber: number,
+) {
   // Simple bet processing logic
   // '0', '00', '1'-'36', 'RED', 'BLACK', 'EVEN', 'ODD', '1-18', '19-36'
-  const REDS = ["1","3","5","7","9","12","14","16","18","19","21","23","25","27","30","32","34","36"];
-  const BLACKS = ["2","4","6","8","10","11","13","15","17","20","22","24","26","28","29","31","33","35"];
-  
+  const REDS = [
+    "1",
+    "3",
+    "5",
+    "7",
+    "9",
+    "12",
+    "14",
+    "16",
+    "18",
+    "19",
+    "21",
+    "23",
+    "25",
+    "27",
+    "30",
+    "32",
+    "34",
+    "36",
+  ];
+  const BLACKS = [
+    "2",
+    "4",
+    "6",
+    "8",
+    "10",
+    "11",
+    "13",
+    "15",
+    "17",
+    "20",
+    "22",
+    "24",
+    "26",
+    "28",
+    "29",
+    "31",
+    "33",
+    "35",
+  ];
+
   const numStr = winningNumber.toString();
-  
+
   let totalWinnings = 0;
-  
+
   for (const bet of bets) {
     const { amount, spot } = bet;
     let won = false;
     let multiplier = 0;
-    
+
     if (spot === numStr) {
       won = true;
       multiplier = 35;
-    } else if (spot === 'RED' && REDS.includes(numStr)) {
+    } else if (spot === "RED" && REDS.includes(numStr)) {
       won = true;
       multiplier = 2;
-    } else if (spot === 'BLACK' && BLACKS.includes(numStr)) {
+    } else if (spot === "BLACK" && BLACKS.includes(numStr)) {
       won = true;
       multiplier = 2;
-    } else if (spot === 'EVEN' && numStr !== '0' && (winningNumber % 2 === 0)) {
+    } else if (spot === "EVEN" && numStr !== "0" && winningNumber % 2 === 0) {
       won = true;
       multiplier = 2;
-    } else if (spot === 'ODD' && numStr !== '0' && (winningNumber % 2 !== 0)) {
+    } else if (spot === "ODD" && numStr !== "0" && winningNumber % 2 !== 0) {
       won = true;
       multiplier = 2;
-    } else if (spot === '1-18' && numStr !== '0' && winningNumber >= 1 && winningNumber <= 18) {
+    } else if (
+      spot === "1-18" &&
+      numStr !== "0" &&
+      winningNumber >= 1 &&
+      winningNumber <= 18
+    ) {
       won = true;
       multiplier = 2;
-    } else if (spot === '19-36' && numStr !== '0' && winningNumber >= 19 && winningNumber <= 36) {
+    } else if (
+      spot === "19-36" &&
+      numStr !== "0" &&
+      winningNumber >= 19 &&
+      winningNumber <= 36
+    ) {
       won = true;
       multiplier = 2;
-    } else if (spot === '1st 12' && numStr !== '0' && winningNumber >= 1 && winningNumber <= 12) {
+    } else if (
+      spot === "1st 12" &&
+      numStr !== "0" &&
+      winningNumber >= 1 &&
+      winningNumber <= 12
+    ) {
       won = true;
       multiplier = 3;
-    } else if (spot === '2nd 12' && numStr !== '0' && winningNumber >= 13 && winningNumber <= 24) {
+    } else if (
+      spot === "2nd 12" &&
+      numStr !== "0" &&
+      winningNumber >= 13 &&
+      winningNumber <= 24
+    ) {
       won = true;
       multiplier = 3;
-    } else if (spot === '3rd 12' && numStr !== '0' && winningNumber >= 25 && winningNumber <= 36) {
+    } else if (
+      spot === "3rd 12" &&
+      numStr !== "0" &&
+      winningNumber >= 25 &&
+      winningNumber <= 36
+    ) {
       won = true;
       multiplier = 3;
-    } else if (spot === 'COL1' && numStr !== '0' && (winningNumber % 3 === 1)) {
+    } else if (spot === "COL1" && numStr !== "0" && winningNumber % 3 === 1) {
       won = true;
       multiplier = 3;
-    } else if (spot === 'COL2' && numStr !== '0' && (winningNumber % 3 === 2)) {
+    } else if (spot === "COL2" && numStr !== "0" && winningNumber % 3 === 2) {
       won = true;
       multiplier = 3;
-    } else if (spot === 'COL3' && numStr !== '0' && (winningNumber % 3 === 0)) {
+    } else if (spot === "COL3" && numStr !== "0" && winningNumber % 3 === 0) {
       won = true;
       multiplier = 3;
     }
 
     if (won) {
-      totalWinnings += (amount * multiplier);
+      totalWinnings += amount * multiplier;
     }
   }
   return totalWinnings;
 }
 
-const ROULETTE_NUMBERS = [0, 32, 15, 19, 4, 21, 2, 25, 17, 34, 6, 27, 13, 36, 11, 30, 8, 23, 10, 5, 24, 16, 33, 1, 20, 14, 31, 9, 22, 18, 29, 7, 28, 12, 35, 3, 26];
+const ROULETTE_NUMBERS = [
+  0, 32, 15, 19, 4, 21, 2, 25, 17, 34, 6, 27, 13, 36, 11, 30, 8, 23, 10, 5, 24,
+  16, 33, 1, 20, 14, 31, 9, 22, 18, 29, 7, 28, 12, 35, 3, 26,
+];
 
 async function updateRoomPhase(roomId) {
   const room = ROOMS.get(roomId);
@@ -285,29 +391,32 @@ async function updateRoomPhase(roomId) {
     }
   } else if (room.phase === GAME_PHASES.SPINNING) {
     if (room.timer > 0) {
-        room.timer--;
-        io.to(roomId).emit("timer_update", room.timer);
-        setTimeout(() => updateRoomPhase(roomId), 1000);
+      room.timer--;
+      io.to(roomId).emit("timer_update", room.timer);
+      setTimeout(() => updateRoomPhase(roomId), 1000);
     } else {
       // Transition to results
       room.phase = GAME_PHASES.RESULTS;
       room.timer = 5;
-      
+
       // Calculate winnings
       const results: Record<string, number> = {};
       for (const [socketId, playerInfo] of Object.entries(room.players)) {
         if (playerInfo.bets && playerInfo.bets.length > 0) {
-          const totalWinnings = processRouletteBets(playerInfo.bets || [], room.winningNumber as number);
+          const totalWinnings = processRouletteBets(
+            playerInfo.bets || [],
+            room.winningNumber as number,
+          );
           results[socketId] = totalWinnings;
-          
+
           // Apply winnings to in-memory pollars
           playerInfo.pollars += totalWinnings;
 
           // Update user in DB with FINAL in-memory pollars (this flushing covers all bet deductions from this round + winnings)
           MockDynamoDB.updateUser(playerInfo.username, {
-              pollars: playerInfo.pollars
-          }).catch(e => console.error("Error flushing DB on results:", e));
-          
+            pollars: playerInfo.pollars,
+          }).catch((e) => console.error("Error flushing DB on results:", e));
+
           // Inform them of new balance
           io.to(socketId).emit("balance_update", playerInfo.pollars);
         } else {
@@ -317,7 +426,10 @@ async function updateRoomPhase(roomId) {
       room.results = results;
 
       io.to(roomId).emit("room_state", room);
-      io.to(roomId).emit("spin_results", { winningNumber: room.winningNumber, results });
+      io.to(roomId).emit("spin_results", {
+        winningNumber: room.winningNumber,
+        results,
+      });
 
       setTimeout(() => updateRoomPhase(roomId), 1000);
     }
@@ -331,8 +443,8 @@ async function updateRoomPhase(roomId) {
       room.phase = GAME_PHASES.BETTING;
       room.timer = 20; // 20s betting
       if (room.winningNumber !== null) {
-          room.history.unshift(room.winningNumber as number);
-          if (room.history.length > 10) room.history.pop();
+        room.history.unshift(room.winningNumber as number);
+        if (room.history.length > 10) room.history.pop();
       }
       room.winningNumber = null;
       room.results = null;
@@ -363,7 +475,7 @@ io.on("connection", (socket) => {
         players: {},
         winningNumber: null,
         history: [],
-        phaseEndsAt: Date.now() + 20000
+        phaseEndsAt: Date.now() + 20000,
       });
       // Start the game loop for this room
       setTimeout(() => updateRoomPhase(roomId), 1000);
@@ -384,37 +496,40 @@ io.on("connection", (socket) => {
     socket.emit("room_joined", { roomId });
   });
 
-  socket.on("place_bet", (data: { bets: { spot: string, amount: number }[] }) => {
-    const { bets } = data; // Array of { spot, amount }
-    const roomId = (socket as any).roomId as string | undefined;
-    if (!roomId) return;
-    const room = ROOMS.get(roomId);
-    if (!room || room.phase !== GAME_PHASES.BETTING) return;
+  socket.on(
+    "place_bet",
+    (data: { bets: { spot: string; amount: number }[] }) => {
+      const { bets } = data; // Array of { spot, amount }
+      const roomId = (socket as any).roomId as string | undefined;
+      if (!roomId) return;
+      const room = ROOMS.get(roomId);
+      if (!room || room.phase !== GAME_PHASES.BETTING) return;
 
-    const playerInfo = room.players[socket.id];
-    if (!playerInfo) return;
+      const playerInfo = room.players[socket.id];
+      if (!playerInfo) return;
 
-    const oldBets = playerInfo.bets || [];
-    const oldTotalBetAmount = oldBets.reduce((acc, b) => acc + b.amount, 0);
-    const newTotalBetAmount = bets.reduce((acc, b) => acc + b.amount, 0);
-    
-    // minimum bet check
-    if (bets.length > 0 && newTotalBetAmount < 10) {
-       return socket.emit("error", "Minimum bet is 10 pollars");
-    }
-    
-    const difference = newTotalBetAmount - oldTotalBetAmount;
+      const oldBets = playerInfo.bets || [];
+      const oldTotalBetAmount = oldBets.reduce((acc, b) => acc + b.amount, 0);
+      const newTotalBetAmount = bets.reduce((acc, b) => acc + b.amount, 0);
 
-    if (playerInfo.pollars < difference) {
-       return socket.emit("error", "Insufficient balance");
-    }
+      // minimum bet check
+      if (bets.length > 0 && newTotalBetAmount < 10) {
+        return socket.emit("error", "Minimum bet is 10 pollars");
+      }
 
-    // Deduct pollars in memory only!
-    playerInfo.pollars -= difference;
-    playerInfo.bets = bets;
+      const difference = newTotalBetAmount - oldTotalBetAmount;
 
-    io.to(roomId).emit("room_state", room);
-  });
+      if (playerInfo.pollars < difference) {
+        return socket.emit("error", "Insufficient balance");
+      }
+
+      // Deduct pollars in memory only!
+      playerInfo.pollars -= difference;
+      playerInfo.bets = bets;
+
+      io.to(roomId).emit("room_state", room);
+    },
+  );
 
   socket.on("disconnect", () => {
     const roomId = (socket as any).roomId as string | undefined;
@@ -423,13 +538,13 @@ io.on("connection", (socket) => {
       if (room && room.players[socket.id]) {
         // flush to DB before leaving
         MockDynamoDB.updateUser(room.players[socket.id].username, {
-             pollars: room.players[socket.id].pollars
-        }).catch(e => console.error("Error flushing DB on disconnect:", e));
+          pollars: room.players[socket.id].pollars,
+        }).catch((e) => console.error("Error flushing DB on disconnect:", e));
         delete room.players[socket.id];
         if (Object.keys(room.players).length === 0) {
-            ROOMS.delete(roomId); // Clean up empty room
+          ROOMS.delete(roomId); // Clean up empty room
         } else {
-            io.to(roomId).emit("room_state", room);
+          io.to(roomId).emit("room_state", room);
         }
       }
     }
@@ -451,7 +566,7 @@ async function startServer() {
     });
   }
 
-  const PORT = 3000;
+  const PORT = 80;
   server.listen(PORT, "0.0.0.0", () => {
     console.log(`Server running on http://localhost:${PORT}`);
   });
