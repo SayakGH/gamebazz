@@ -1,0 +1,6 @@
+{
+  "name": "Gamebazz",
+  "description": "Experience the thrill of high-stakes multiplayer roulette. Real-time gameplay, competitive leaderboards, and endless entertainment with your friends in Gamebazz.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
